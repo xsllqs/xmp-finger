@@ -1,0 +1,64 @@
+name: macOS ARM64 client
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: macos-arm64-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CGO_ENABLED: "1"
+      GOOS: darwin
+      GOARCH: arm64
+      GOMAXPROCS: "2"
+      GOFLAGS: -p=2
+      CARGO_BUILD_JOBS: "2"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify native Apple Silicon runner
+        run: test "$(uname -s)" = Darwin && test "$(uname -m)" = arm64
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/cache@v4
+        with:
+          path: publish/cache/macos-arm64
+          key: fury-macos-arm64-${{ hashFiles('publish/xmp-macos-arm64.lock.json') }}
+      - name: Install build tools
+        run: |
+          xcode-select -p
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup target add aarch64-apple-darwin
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.12.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Native backend regression checks
+        run: go test ./backend ./backend/internal/apppath -run '^TestXmpMac|^TestXmpUpdateSystemProxyAndDirectDownload$|^TestXmpNativeSocks|^TestXmpInstanceIgnoresSystemAndEnvironmentProxy$|^TestXmpR2' -count=1 -timeout=120s
+      - name: Build and verify application bundle
+        run: bash publish/mac/build-xmp-arm64.sh
+      - name: Verify real Fury and Nowhere chain
+        run: go test ./backend -run '^TestXmpNativeFuryBrowser$|^TestXmpNativeNowhereChain$' -count=1 -timeout=120s -v
+      - uses: actions/upload-artifact@v4
+        with:
+          name: XMP-macOS-arm64
+          path: |
+            publish/output/Ant-Browser-macOS-arm64-*.zip
+            publish/output/client-release-darwin-arm64.json
+          if-no-files-found: error
+          retention-days: 14
+          compression-level: 0
