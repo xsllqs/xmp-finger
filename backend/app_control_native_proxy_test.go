@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -249,6 +250,11 @@ func TestXmpNativeFuryBrowser(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
 	defer cancel()
 	command := exec.CommandContext(ctx, core, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--disable-quic", "--proxy-server="+address, "--user-data-dir="+filepath.Join(t.TempDir(), "profile"), "--dump-dom", "http://bridge.invalid/verify")
+	cleanup, prepareErr := controlPrepareFuryCommand(command, &BrowserProfile{ProfileName: "Native CI", FingerprintArgs: []string{"--fingerprint=1", "--lang=en-US", "--window-size=1280,800"}})
+	if prepareErr != nil {
+		t.Fatal(prepareErr)
+	}
+	defer cleanup()
 	output, err := command.CombinedOutput()
 	if err != nil || !strings.Contains(string(output), "XMP_NATIVE_PROXY_OK") || hits.Load() == 0 {
 		t.Fatalf("fingerprint browser through authenticated SOCKS5: %v %s", err, output)
@@ -297,7 +303,7 @@ func TestXmpNativeNowhereChain(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = os.WriteFile(a.resolveAppPath("bin/nowhere.exe"), data, 0700); err != nil {
+	if err = os.WriteFile(a.controlBundledPath(controlNowhereRelativePath(runtime.GOOS)), data, 0700); err != nil {
 		t.Fatal(err)
 	}
 	items, err := a.controlConvertProxies([]controlProxy{{ID: 8, Name: "real Nowhere", Host: "127.0.0.1", Port: port, Protocol: "nowhere", DeliveryMode: "nowhere", Nowhere: &controlNowherePeer{Key: key, Pin: pin, Transport: "tcp", NodeName: "local test"}}})
