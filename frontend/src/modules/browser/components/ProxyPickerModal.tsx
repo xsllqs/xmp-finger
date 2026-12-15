@@ -1,1 +1,0 @@
-export { ProxyPickerModal } from "../../../ManagedProxyResources";
